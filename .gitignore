@@ -1,0 +1,24 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+.env
+.venv/
+logs/
+outputs/
+dataset/
+stable-diffusion-v1-5/
+
+# Ignore intermediate checkpoints
+checkpoints/controlnet/
+checkpoints/grayscale_run/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store

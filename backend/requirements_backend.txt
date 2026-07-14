@@ -1,0 +1,13 @@
+# =============================================================================
+# backend/requirements_backend.txt
+# Backend-specific dependencies (in addition to requirements.txt at root).
+# =============================================================================
+
+# ── FastAPI + Server ──────────────────────────────────────────────────────────
+fastapi==0.111.0           # Web framework
+uvicorn[standard]==0.29.0  # ASGI server (with websockets + httptools)
+python-multipart==0.0.9    # Required for FastAPI file upload (UploadFile)
+aiofiles==23.2.1           # Async file operations
+
+# ── All other dependencies are already in requirements.txt at project root ───
+# torch, diffusers, transformers, accelerate, peft, Pillow, etc.

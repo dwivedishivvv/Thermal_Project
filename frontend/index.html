@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThermoVision AI — Thermal to RGB Converter</title>
+  <meta name="description" content="AI-powered thermal infrared to realistic RGB image conversion using Stable Diffusion, ControlNet, and LoRA fine-tuning." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ── Animated Background ───────────────────────────────────────────── -->
+  <div class="bg-mesh"></div>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <div class="bg-orb orb-3"></div>
+
+  </div>
+
+  <!-- ── Header ────────────────────────────────────────────────────────── -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <div class="logo-icon">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <circle cx="14" cy="14" r="13" stroke="url(#lg1)" stroke-width="2"/>
+            <path d="M7 14 Q14 6 21 14 Q14 22 7 14Z" fill="url(#lg2)"/>
+            <circle cx="14" cy="14" r="3" fill="white"/>
+            <defs>
+              <linearGradient id="lg1" x1="0" y1="0" x2="28" y2="28">
+                <stop stop-color="#f97316"/>
+                <stop offset="1" stop-color="#a855f7"/>
+              </linearGradient>
+              <linearGradient id="lg2" x1="0" y1="0" x2="28" y2="28">
+                <stop stop-color="#fb923c"/>
+                <stop offset="1" stop-color="#c084fc"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="logo-text">
+          <span class="logo-brand">ThermoVision</span>
+          <span class="logo-badge">AI</span>
+        </div>
+      </div>
+
+      <nav class="nav-pills">
+        <a href="#upload-section" class="nav-pill active">Convert</a>
+        <a href="#how-it-works" class="nav-pill">How It Works</a>
+        <a href="#about" class="nav-pill">About</a>
+      </nav>
+
+      <div class="header-status">
+        <span class="status-dot" id="apiStatusDot"></span>
+        <span class="status-text" id="apiStatusText">Connecting...</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Hero ──────────────────────────────────────────────────────────── -->
+  <section class="hero">
+    <div class="hero-inner">
+      <div class="hero-badge">
+        <span class="pulse-ring"></span>
+        <span>Powered by Stable Diffusion v1.5 + ControlNet + LoRA</span>
+      </div>
+      <h1 class="hero-title">
+        Transform Thermal Images
+        <br/>
+        <span class="gradient-text">Into True RGB Reality</span>
+      </h1>
+      <p class="hero-subtitle">
+        Upload a thermal infrared image and our AI model instantly generates
+        a photorealistic RGB image — preserving scene geometry and spatial detail.
+      </p>
+      <div class="hero-stats">
+        <div class="stat">
+          <span class="stat-val">SD v1.5</span>
+          <span class="stat-lbl">Base Model</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat">
+          <span class="stat-val">ControlNet</span>
+          <span class="stat-lbl">Structure Guide</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat">
+          <span class="stat-val">LoRA</span>
+          <span class="stat-lbl">Fine-Tuned</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Main Converter ─────────────────────────────────────────────────── -->
+  <main class="main-content" id="upload-section">
+    <div class="converter-grid">
+
+      <!-- Upload Panel -->
+      <div class="panel upload-panel">
+        <div class="panel-header">
+          <div class="panel-icon thermal-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>
+            </svg>
+          </div>
+          <div>
+            <h2 class="panel-title">Thermal Input</h2>
+            <p class="panel-subtitle">Upload your IR image</p>
+          </div>
+        </div>
+
+        <!-- Drop Zone -->
+        <div class="drop-zone" id="dropZone">
+          <input type="file" id="fileInput" accept="image/*" hidden />
+
+          <div class="drop-zone-idle" id="dropIdle">
+            <div class="drop-icon-wrapper">
+              <div class="drop-icon-ring"></div>
+              <svg class="drop-icon" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <p class="drop-label">Drag & drop your thermal image here</p>
+            <p class="drop-sub">or</p>
+            <button class="btn-browse" id="browseBtn" onclick="document.getElementById('fileInput').click()">
+              Browse Files
+            </button>
+            <p class="drop-formats">Supports PNG, JPG, BMP, TIFF</p>
+          </div>
+
+          <div class="drop-zone-preview hidden" id="dropPreview">
+            <img id="previewImg" class="preview-img" alt="Thermal preview" />
+            <div class="preview-overlay">
+              <div class="preview-info">
+                <span id="previewName" class="preview-filename"></span>
+                <span id="previewSize" class="preview-size"></span>
+              </div>
+              <button class="btn-replace" id="replaceBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/>
+                  <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/>
+                </svg>
+                Replace
+              </button>
+            </div>
+            <div class="thermal-tag">
+              <span class="thermal-dot"></span>
+              Thermal IR
+            </div>
+          </div>
+        </div>
+
+        <!-- Settings -->
+        <div class="settings-section">
+          <div class="settings-title">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="3"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M16.24 7.76a6 6 0 0 1 0 8.49M4.93 4.93a10 10 0 0 0 0 14.14M7.76 7.76a6 6 0 0 0 0 8.49"/>
+            </svg>
+            Inference Settings
+          </div>
+
+          <!-- Preset Buttons -->
+          <div class="preset-row">
+            <span class="preset-label">Preset:</span>
+            <button class="preset-btn" id="presetFast" title="20 steps — fastest, good for testing">⚡ Fast</button>
+            <button class="preset-btn preset-active" id="presetBalanced" title="50 steps — recommended default">✅ Balanced</button>
+            <button class="preset-btn" id="presetBest" title="80 steps — maximum quality">⭐ Best Quality</button>
+          </div>
+
+          <div class="settings-grid">
+            <div class="setting-item">
+              <label class="setting-label" for="guidanceScale">
+                Guidance Scale
+                <span class="setting-val" id="guidanceScaleVal">7.5</span>
+              </label>
+              <input type="range" id="guidanceScale" class="range-input" min="1" max="20" step="0.5" value="7.5" />
+            </div>
+            <div class="setting-item">
+              <label class="setting-label" for="inferenceSteps">
+                Inference Steps
+                <span class="setting-val" id="inferenceStepsVal">50</span>
+              </label>
+              <input type="range" id="inferenceSteps" class="range-input" min="10" max="100" step="5" value="50" />
+            </div>
+            <div class="setting-item">
+              <label class="setting-label" for="controlnetScale">
+                ControlNet Scale
+                <span class="setting-val" id="controlnetScaleVal">0.9</span>
+              </label>
+              <input type="range" id="controlnetScale" class="range-input" min="0" max="2" step="0.1" value="0.9" />
+            </div>
+            <div class="setting-item">
+              <label class="setting-label" for="seedInput">
+                Seed <span class="setting-tag">optional</span>
+              </label>
+              <input type="number" id="seedInput" class="text-input" placeholder="Random (-1)" value="-1" min="-1" />
+            </div>
+          </div>
+
+          <!-- Auto-Best Toggle -->
+          <div class="auto-best-row">
+            <label class="auto-best-label" for="autoBestToggle">
+              <input type="checkbox" id="autoBestToggle" class="auto-best-checkbox" />
+              <span class="auto-best-pill">
+                <span class="auto-best-icon">🤖</span>
+                <span><strong>Auto-Best Mode</strong> — generates 3 images, picks the sharpest</span>
+              </span>
+            </label>
+          </div>
+
+          <!-- Subject Selector (controls which prompt is sent) -->
+          <div class="subject-row">
+            <label class="setting-label" for="subjectSelect">
+              🎨 Subject Type
+              <span class="setting-tag">affects colorization prompt</span>
+            </label>
+            <div class="subject-btn-group">
+              <button class="subject-btn subject-active" data-subject="auto"    id="subjectAuto">🔮 Auto</button>
+              <button class="subject-btn"                data-subject="car"     id="subjectCar">🚗 Car</button>
+              <button class="subject-btn"                data-subject="flower"  id="subjectFlower">🌸 Flower</button>
+              <button class="subject-btn"                data-subject="thermal" id="subjectThermal">🌡️ Thermal</button>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Convert Button -->
+        <button class="btn-convert" id="convertBtn" disabled>
+          <span class="btn-convert-idle">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+            Generate RGB Image
+          </span>
+          <span class="btn-convert-loading hidden">
+            <span class="spinner"></span>
+            Generating...
+          </span>
+        </button>
+      </div>
+
+      <!-- Arrow Divider -->
+      <div class="arrow-divider">
+        <div class="arrow-track">
+          <div class="arrow-dot"></div>
+          <div class="arrow-dot"></div>
+          <div class="arrow-dot"></div>
+        </div>
+        <div class="arrow-icon">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="url(#arrowGrad)" stroke-width="2.5">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+            <polyline points="12 5 19 12 12 19"/>
+            <defs>
+              <linearGradient id="arrowGrad" x1="0" y1="0" x2="24" y2="0">
+                <stop stop-color="#f97316"/><stop offset="1" stop-color="#a855f7"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="model-pill">
+          <span class="model-pill-dot"></span>
+          AI Model
+        </div>
+      </div>
+
+      <!-- Result Panel -->
+      <div class="panel result-panel">
+        <div class="panel-header">
+          <div class="panel-icon rgb-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/>
+              <circle cx="12" cy="10" r="3"/>
+              <path d="M7 20.66V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.66"/>
+            </svg>
+          </div>
+          <div>
+            <h2 class="panel-title">RGB Output</h2>
+            <p class="panel-subtitle">AI-generated result</p>
+          </div>
+          <button class="btn-download hidden" id="downloadBtn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            Download
+          </button>
+        </div>
+
+        <!-- Result Display -->
+        <div class="result-display" id="resultDisplay">
+          <!-- Idle State -->
+          <div class="result-idle" id="resultIdle">
+            <div class="result-idle-icon">
+              <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+              </svg>
+            </div>
+            <p class="result-idle-title">Awaiting Generation</p>
+            <p class="result-idle-sub">Upload a thermal image and click<br/>"Generate RGB Image" to begin</p>
+          </div>
+
+          <!-- Progress State -->
+          <div class="result-progress hidden" id="resultProgress">
+            <div class="progress-animation">
+              <div class="progress-ring-outer"></div>
+              <div class="progress-ring-inner"></div>
+              <div class="progress-center-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                </svg>
+              </div>
+            </div>
+            <p class="progress-title">Generating RGB Image</p>
+            <div class="progress-bar-wrapper">
+              <div class="progress-bar" id="progressBar"></div>
+            </div>
+            <p class="progress-step" id="progressStep">Initializing pipeline...</p>
+            <p class="progress-pct" id="progressPct">0%</p>
+          </div>
+
+          <!-- Result Image -->
+          <div class="result-image-wrap hidden" id="resultImageWrap">
+            <img id="resultImg" class="result-img" alt="Generated RGB output" />
+            <div class="result-tag">
+              <span class="rgb-dot"></span>
+              True RGB
+            </div>
+            <div class="result-actions">
+              <button class="action-btn" id="compareBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M18 20V10m-6 10V4M6 20v-6"/>
+                </svg>
+                Compare
+              </button>
+              <button class="action-btn" id="fullscreenBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+                </svg>
+                Fullscreen
+              </button>
+            </div>
+          </div>
+
+          <!-- Error State -->
+          <div class="result-error hidden" id="resultError">
+            <div class="error-icon">
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+            </div>
+            <p class="error-title">Generation Failed</p>
+            <p class="error-msg" id="errorMsg">An unexpected error occurred.</p>
+            <button class="btn-retry" id="retryBtn">Try Again</button>
+          </div>
+        </div>
+
+        <!-- Metadata Card -->
+        <div class="meta-card hidden" id="metaCard">
+          <div class="meta-row">
+            <span class="meta-key">Model</span>
+            <span class="meta-val">SD v1.5 + ControlNet + LoRA</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-key">Steps</span>
+            <span class="meta-val" id="metaSteps">—</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-key">Guidance</span>
+            <span class="meta-val" id="metaGuidance">—</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-key">Seed</span>
+            <span class="meta-val font-mono" id="metaSeed">—</span>
+          </div>
+          <div class="meta-row">
+            <span class="meta-key">Time</span>
+            <span class="meta-val" id="metaTime">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Comparison Slider ──────────────────────────────────────────── -->
+    <div class="compare-section hidden" id="compareSection">
+      <div class="compare-header">
+        <h3>Side-by-Side Comparison</h3>
+        <button class="btn-close-compare" id="closeCompareBtn">✕ Close</button>
+      </div>
+      <div class="compare-wrapper" id="compareWrapper">
+        <div class="compare-before">
+          <img id="compareIR" alt="Thermal IR" />
+          <span class="compare-label">Thermal IR</span>
+        </div>
+        <div class="compare-slider-handle" id="sliderHandle">
+          <div class="slider-line"></div>
+          <div class="slider-circle">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <polyline points="15 18 9 12 15 6"/>
+            </svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <polyline points="9 18 15 12 9 6"/>
+            </svg>
+          </div>
+        </div>
+        <div class="compare-after">
+          <img id="compareRGB" alt="RGB Output" />
+          <span class="compare-label">True RGB</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ── How It Works ───────────────────────────────────────────────────── -->
+  <section class="how-section" id="how-it-works">
+    <div class="section-inner">
+      <div class="section-badge">Architecture</div>
+      <h2 class="section-title">How It Works</h2>
+      <p class="section-sub">A multi-stage AI pipeline transforms thermal radiation maps into photorealistic RGB imagery.</p>
+
+      <div class="pipeline-flow">
+        <div class="pipeline-step">
+          <div class="step-num">01</div>
+          <div class="step-icon" style="--c:#f97316">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>
+            </svg>
+          </div>
+          <h3 class="step-title">Thermal Input</h3>
+          <p class="step-desc">Raw IR image capturing thermal radiation from the scene</p>
+        </div>
+        <div class="pipeline-arrow">→</div>
+        <div class="pipeline-step">
+          <div class="step-num">02</div>
+          <div class="step-icon" style="--c:#8b5cf6">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
+            </svg>
+          </div>
+          <h3 class="step-title">ControlNet</h3>
+          <p class="step-desc">Preserves scene geometry and spatial structure during generation</p>
+        </div>
+        <div class="pipeline-arrow">→</div>
+        <div class="pipeline-step">
+          <div class="step-num">03</div>
+          <div class="step-icon" style="--c:#3b82f6">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+          </div>
+          <h3 class="step-title">Stable Diffusion</h3>
+          <p class="step-desc">Generates photorealistic textures and colours via diffusion process</p>
+        </div>
+        <div class="pipeline-arrow">→</div>
+        <div class="pipeline-step">
+          <div class="step-num">04</div>
+          <div class="step-icon" style="--c:#10b981">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+            </svg>
+          </div>
+          <h3 class="step-title">LoRA Fine-Tuning</h3>
+          <p class="step-desc">Domain-specific adaptation for accurate thermal-to-RGB mapping</p>
+        </div>
+        <div class="pipeline-arrow">→</div>
+        <div class="pipeline-step">
+          <div class="step-num">05</div>
+          <div class="step-icon" style="--c:#f43f5e">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>
+              <polyline points="21 15 16 10 5 21"/>
+            </svg>
+          </div>
+          <h3 class="step-title">RGB Output</h3>
+          <p class="step-desc">Photorealistic RGB image preserving scene structure</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── About ──────────────────────────────────────────────────────────── -->
+  <section class="about-section" id="about">
+    <div class="section-inner">
+      <div class="about-grid">
+        <div class="about-info">
+          <div class="section-badge">About</div>
+          <h2 class="section-title" style="text-align:left">ThermoVision AI</h2>
+          <p class="about-text">
+            This system is a research-grade pseudo-coloring model trained on paired thermal infrared and RGB datasets. 
+            It leverages the generative power of Stable Diffusion v1.5, the structural conditioning of ControlNet, 
+            and the parameter-efficient adaptation of LoRA to achieve high-fidelity thermal-to-RGB translation.
+          </p>
+          <div class="tech-tags">
+            <span class="tech-tag">Stable Diffusion v1.5</span>
+            <span class="tech-tag">ControlNet</span>
+            <span class="tech-tag">LoRA (PEFT)</span>
+            <span class="tech-tag">HuggingFace Diffusers</span>
+            <span class="tech-tag">PyTorch</span>
+            <span class="tech-tag">CUDA</span>
+          </div>
+        </div>
+        <div class="about-api">
+          <div class="api-card">
+            <div class="api-card-header">
+              <div class="api-status-row">
+                <span class="api-title">Backend API</span>
+                <span class="api-badge" id="apiBadge">Offline</span>
+              </div>
+              <p class="api-endpoint">POST /api/generate</p>
+            </div>
+            <div class="api-card-body">
+              <div class="api-item">
+                <span class="api-key">Host</span>
+                <code class="api-val" id="apiHost">localhost:5000</code>
+              </div>
+              <div class="api-item">
+                <span class="api-key">Method</span>
+                <code class="api-val">POST multipart/form-data</code>
+              </div>
+              <div class="api-item">
+                <span class="api-key">Input</span>
+                <code class="api-val">image (IR file)</code>
+              </div>
+              <div class="api-item">
+                <span class="api-key">Output</span>
+                <code class="api-val">image/png (RGB)</code>
+              </div>
+            </div>
+            <div class="api-note">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+              Start the Flask/FastAPI backend server to enable live inference.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Footer ─────────────────────────────────────────────────────────── -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-logo">
+        <span class="logo-brand">ThermoVision</span>
+        <span class="logo-badge">AI</span>
+      </div>
+      <p class="footer-text">Thermal Infrared → RGB · Stable Diffusion v1.5 + ControlNet + LoRA</p>
+      <p class="footer-copy">Research Project · Built with Hugging Face Diffusers</p>
+    </div>
+  </footer>
+
+  <!-- ── Fullscreen Lightbox ─────────────────────────────────────────────── -->
+  <div class="lightbox hidden" id="lightbox">
+    <div class="lightbox-backdrop" id="lightboxBackdrop"></div>
+    <div class="lightbox-content">
+      <button class="lightbox-close" id="lightboxClose">✕</button>
+      <img id="lightboxImg" alt="Fullscreen result" />
+    </div>
+  </div>
+
+  <!-- ── Toast Notifications ────────────────────────────────────────────── -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

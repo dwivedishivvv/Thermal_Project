@@ -1,0 +1,76 @@
+# =============================================================================
+# Thermal-to-RGB Pseudo-Coloring via Stable Diffusion v1.5 + ControlNet + LoRA
+# requirements.txt
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Core Deep Learning — PyTorch with CUDA 11.8 support
+# Install separately FIRST using the command in setup instructions below.
+# Listed here for documentation purposes only.
+# torch==2.1.2+cu118
+# torchvision==0.16.2+cu118
+# torchaudio==2.1.2+cu118
+# -----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
+# Hugging Face Ecosystem
+# -----------------------------------------------------------------------------
+diffusers==0.27.2                  # Core SD pipeline, ControlNet, UNet
+transformers==4.40.1               # CLIP text encoder, tokenizer
+accelerate==0.30.1                 # Multi-GPU, mixed-precision training
+peft==0.10.0                       # LoRA via PEFT (Parameter Efficient Fine-Tuning)
+datasets==2.19.1                   # Optional: HF dataset utilities
+huggingface-hub==0.23.0            # Model downloading & caching
+
+# -----------------------------------------------------------------------------
+# Image Processing
+# -----------------------------------------------------------------------------
+Pillow==10.3.0                     # Image loading, saving, resizing
+opencv-python==4.9.0.80            # IR image preprocessing, augmentations
+albumentations==1.4.6              # Advanced image augmentation pipeline
+imageio==2.34.1                    # Read/write various image formats
+
+# -----------------------------------------------------------------------------
+# Scientific Computing
+# -----------------------------------------------------------------------------
+numpy==1.26.4                      # Array operations
+scipy==1.13.0                      # Scientific utilities
+
+# -----------------------------------------------------------------------------
+# Training Utilities
+# -----------------------------------------------------------------------------
+omegaconf==2.3.0                   # YAML-based configuration management
+einops==0.8.0                      # Tensor rearrangement (used by ControlNet)
+safetensors==0.4.3                 # Fast, safe model weight serialization
+
+# -----------------------------------------------------------------------------
+# Logging & Monitoring
+# -----------------------------------------------------------------------------
+tensorboard==2.16.2                # Training loss/metric visualization
+tqdm==4.66.4                       # Progress bars
+
+# -----------------------------------------------------------------------------
+# Optional: xFormers (memory-efficient attention — highly recommended)
+# Install separately after PyTorch using the command below.
+# Listed here for documentation. Version must match your PyTorch version.
+# xformers==0.0.23.post1
+# -----------------------------------------------------------------------------
+
+# -----------------------------------------------------------------------------
+# Utilities
+# -----------------------------------------------------------------------------
+psutil==5.9.8                      # System/GPU memory monitoring
+PyYAML==6.0.1                      # YAML config file parsing
+packaging==24.0                    # Version parsing utilities
+regex==2024.5.15                   # Used by tokenizers
+filelock==3.14.0                   # Safe checkpoint file locking
+requests==2.32.2                   # HTTP requests for downloads
+rich==13.7.1                       # Beautiful terminal output / logging
+
+# -----------------------------------------------------------------------------
+# Development & Reproducibility
+# -----------------------------------------------------------------------------
+ipykernel==6.29.4                  # Jupyter kernel (optional, for notebooks)
+matplotlib==3.9.0                  # Plotting validation results
+seaborn==0.13.2                    # Statistical plots for analysis
+gradio                             # Web UI for Hugging Face Spaces deployment
