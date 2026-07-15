@@ -44,9 +44,9 @@ CORS_ORIGINS = [
 #   guidance_scale   = 7.5  (CFG — do NOT go above 10, causes hallucinations)
 #   num_steps        = 50   (quality/speed sweet spot; 30 is faster, 80+ diminishing returns)
 #   controlnet_scale = 0.9  (0.8-1.0 range; 1.0 = hard structure lock, 0.9 = slight flexibility)
-DEFAULT_GUIDANCE_SCALE    = 7.5
+DEFAULT_GUIDANCE_SCALE    = 5.0
 DEFAULT_NUM_STEPS         = 50
-DEFAULT_CONTROLNET_SCALE  = 0.9
+DEFAULT_CONTROLNET_SCALE  = 1.0
 DEFAULT_SEED              = -1        # -1 = random
 
 MIN_STEPS   = 5
