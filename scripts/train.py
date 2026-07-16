@@ -80,6 +80,16 @@ def parse_args():
     # -- Training length
     p.add_argument("--max_steps",        type=int,   default=4000)
 
+    # -- Resume
+    p.add_argument(
+        "--resume_from_checkpoint", default=None,
+        help="Resume from a checkpoint under --output_dir: a folder name like "
+             "'step_002000' or 'final_model', an absolute path, or 'latest' to "
+             "auto-pick the most recent step_* checkpoint. Restores ControlNet "
+             "+ LoRA weights and continues global_step from the checkpoint name. "
+             "Optimizer/scheduler state is NOT checkpointed, so momentum resets."
+    )
+
     # -- Mixed precision / memory
     p.add_argument("--mixed_precision",  default="fp16", choices=["no", "fp16", "bf16"])
     p.add_argument("--gradient_checkpointing", action="store_true", default=True)
@@ -291,6 +301,47 @@ def main():
     output_dir    = project_root / args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    # ── Resolve resume checkpoint (if requested) ──────────────────────────────
+    # NOTE: resolved relative to --output_dir (not a hardcoded local path), so
+    # this works whether --output_dir is local or a mounted Google Drive path.
+    resume_dir  = None
+    resume_step = 0
+    if args.resume_from_checkpoint:
+        if args.resume_from_checkpoint == "latest":
+            candidates = sorted(
+                (p for p in output_dir.glob("step_*") if p.name.split("_")[-1].isdigit()),
+                key=lambda p: int(p.name.split("_")[-1]),
+            )
+            if candidates:
+                resume_dir = candidates[-1]
+            elif (output_dir / "final_model").exists():
+                resume_dir = output_dir / "final_model"
+            else:
+                logger.warning(
+                    f"--resume_from_checkpoint=latest but no checkpoints found in "
+                    f"{output_dir}; starting fresh."
+                )
+        else:
+            candidate = Path(args.resume_from_checkpoint)
+            resume_dir = candidate if candidate.is_absolute() else output_dir / candidate
+            if not resume_dir.exists():
+                logger.error(f"--resume_from_checkpoint path not found: {resume_dir}")
+                sys.exit(1)
+
+        if resume_dir is not None:
+            if resume_dir.name == "final_model":
+                resume_step = args.max_steps
+                logger.info(
+                    f"Resuming from {resume_dir} (treated as a completed run at "
+                    f"max_steps={args.max_steps}) -- raise --max_steps to continue further."
+                )
+            else:
+                try:
+                    resume_step = int(resume_dir.name.split("_")[-1])
+                except ValueError:
+                    resume_step = 0
+                logger.info(f"Resuming from checkpoint: {resume_dir} (step {resume_step})")
+
     # Resolve SD model path: local folder first, then HF.
     # IMPORTANT: git-clone without Git LFS gives config files but no weights.
     # We must check for actual weight files (.safetensors / .bin), not just configs.
@@ -350,10 +401,18 @@ def main():
         logger.error(f"Manifest not found: {manifest_path}  -- run prepare_dataset.py first.")
         sys.exit(1)
 
+    def _resolve(p: str) -> str:
+        """Relative manifest paths resolve against project_root (portable across
+        machines); absolute paths (older entries) pass through unchanged."""
+        path = Path(p)
+        return str(path) if path.is_absolute() else str(project_root / path)
+
     train_entries, val_entries = [], []
     with open(manifest_path, "r", encoding="utf-8") as f:
         for line in f:
             e = json.loads(line.strip())
+            e["conditioning_image"] = _resolve(e["conditioning_image"])
+            e["image"]              = _resolve(e["image"])
             (val_entries if e.get("split") == "val" else train_entries).append(e)
     logger.info(f"Manifest: {len(train_entries)} train | {len(val_entries)} val")
 
@@ -388,24 +447,29 @@ def main():
     unet.requires_grad_(False)   # base weights frozen; LoRA adapters will train
 
     logger.info(f"Loading ControlNet: {args.controlnet_model}")
-    # Prefer a local checkpoint if one exists from a previous training run
-    local_cn = project_root / "checkpoints" / "grayscale_run" / "final_model" / "controlnet"
-    if local_cn.exists() and any(local_cn.glob("*.safetensors")):
-        logger.info(f"  Resuming ControlNet from local checkpoint: {local_cn}")
-        controlnet = ControlNetModel.from_pretrained(str(local_cn), torch_dtype=torch.float32)
+    resume_cn_dir = resume_dir / "controlnet" if resume_dir is not None else None
+    if resume_cn_dir is not None and resume_cn_dir.exists():
+        logger.info(f"  Resuming ControlNet from checkpoint: {resume_cn_dir}")
+        controlnet = ControlNetModel.from_pretrained(str(resume_cn_dir), torch_dtype=torch.float32)
     else:
         controlnet = ControlNetModel.from_pretrained(args.controlnet_model, torch_dtype=torch.float32)
     controlnet.requires_grad_(True)
 
     # ── Wrap UNet with LoRA ────────────────────────────────────────────────────
-    logger.info(f"Applying LoRA (rank={args.lora_rank}) to UNet attention layers...")
-    lora_config = LoraConfig(
-        r=args.lora_rank,
-        lora_alpha=args.lora_rank,   # alpha = r is the stable standard
-        init_lora_weights="gaussian",
-        target_modules=["to_k", "to_q", "to_v", "to_out.0"],
-    )
-    unet = get_peft_model(unet, lora_config)
+    resume_lora_dir = resume_dir / "lora" if resume_dir is not None else None
+    if resume_lora_dir is not None and (resume_lora_dir / "adapter_config.json").exists():
+        logger.info(f"Resuming LoRA adapter from: {resume_lora_dir}")
+        from peft import PeftModel
+        unet = PeftModel.from_pretrained(unet, str(resume_lora_dir), is_trainable=True)
+    else:
+        logger.info(f"Applying fresh LoRA (rank={args.lora_rank}) to UNet attention layers...")
+        lora_config = LoraConfig(
+            r=args.lora_rank,
+            lora_alpha=args.lora_rank,   # alpha = r is the stable standard
+            init_lora_weights="gaussian",
+            target_modules=["to_k", "to_q", "to_v", "to_out.0"],
+        )
+        unet = get_peft_model(unet, lora_config)
     unet.print_trainable_parameters()
 
     # ── Gradient checkpointing ─────────────────────────────────────────────────
@@ -488,10 +552,13 @@ def main():
     controlnet.train()
     optimizer.zero_grad()
 
-    global_step  = 0
+    global_step  = resume_step
     accum_count  = 0
     running_loss = 0.0
     data_iter    = iter(train_dl)
+
+    if resume_step:
+        logger.info(f"Continuing training: step {resume_step} -> {args.max_steps}")
 
     while global_step < args.max_steps:
 

@@ -17,7 +17,7 @@ SD_MODEL_PATH = str(PROJECT_ROOT / "stable-diffusion-v1-5")
 
 # ControlNet checkpoint — saved by training script
 # Falls back to a known HuggingFace ControlNet if local file not found
-CONTROLNET_LOCAL_PATH = str(PROJECT_ROOT / "checkpoints" / "grayscale_run" / "final_model" / "controlnet")
+CONTROLNET_LOCAL_PATH = str(PROJECT_ROOT / "controlnet-desert-model")
 CONTROLNET_HF_FALLBACK = "lllyasviel/sd-controlnet-canny"   # public fallback for testing
 
 # LoRA weights saved after training
@@ -44,10 +44,15 @@ CORS_ORIGINS = [
 #   guidance_scale   = 7.5  (CFG — do NOT go above 10, causes hallucinations)
 #   num_steps        = 50   (quality/speed sweet spot; 30 is faster, 80+ diminishing returns)
 #   controlnet_scale = 0.9  (0.8-1.0 range; 1.0 = hard structure lock, 0.9 = slight flexibility)
-DEFAULT_GUIDANCE_SCALE    = 5.0
+DEFAULT_GUIDANCE_SCALE    = 7.5
 DEFAULT_NUM_STEPS         = 50
-DEFAULT_CONTROLNET_SCALE  = 1.0
-DEFAULT_SEED              = -1        # -1 = random
+DEFAULT_CONTROLNET_SCALE  = 0.9
+DEFAULT_SEED              = -1        # -1 = random (production default — real variety per request)
+
+# Fixed seed for debugging/comparison runs (e.g. run_controlnet.py) — pass this
+# explicitly as `seed=` when you need two generations to be comparable.
+# Never used as DEFAULT_SEED so production requests keep getting fresh seeds.
+DEBUG_SEED                = 42
 
 MIN_STEPS   = 5
 MAX_STEPS   = 100

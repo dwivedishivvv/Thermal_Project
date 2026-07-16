@@ -44,8 +44,7 @@ class InferenceResult:
 # Generic colorization prompt — works for any subject.
 # Override per-request via InferenceRequest.prompt / negative_prompt.
 DEFAULT_POSITIVE_PROMPT = (
-    "natural colors, photorealistic, vivid and realistic colors, "
-    "sharp focus, high detail, DSLR photography, 4k"
+    "a color image of a desert landscape"
 )
 
 DEFAULT_NEGATIVE_PROMPT = (
