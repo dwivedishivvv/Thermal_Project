@@ -43,8 +43,15 @@ class InferenceResult:
 # ── Default Prompts ─────────────────────────────────────────────────────────
 # Generic colorization prompt — works for any subject.
 # Override per-request via InferenceRequest.prompt / negative_prompt.
+# Must match the caption format the model was TRAINED on (see
+# prepare_controlnet_dataset.py:build_caption) — the model follows these
+# descriptors, so a prompt outside the training distribution weakens output.
+# Training captions look like:
+#   "a color photo of a desert landscape, golden sand dunes, clear sky,
+#    soft diffuse lighting, photorealistic"
 DEFAULT_POSITIVE_PROMPT = (
-    "a color image of a desert landscape"
+    "a color photo of a desert landscape, golden sand dunes, clear sky, "
+    "soft diffuse lighting, photorealistic"
 )
 
 DEFAULT_NEGATIVE_PROMPT = (

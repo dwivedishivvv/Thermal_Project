@@ -16,6 +16,11 @@ stable-diffusion-v1-5/
 checkpoints/controlnet/
 checkpoints/grayscale_run/
 
+colab_training_bundle.zip
+
+# Trained model downloaded from Colab/Drive (1.4 GB)
+final_model/
+
 # IDE files
 .vscode/
 .idea/

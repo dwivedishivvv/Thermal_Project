@@ -242,7 +242,19 @@ def run_validation(
     val_dir = output_dir / "validation"
     val_dir.mkdir(parents=True, exist_ok=True)
 
-    samples = val_entries[:n_samples]
+    # Spread samples across classes. Taking val_entries[:n] instead shows only the
+    # first class in the manifest (Cars), hiding Desert/Flowers from every grid.
+    by_class = {}
+    for e in val_entries:
+        by_class.setdefault(e.get("class", "?"), []).append(e)
+    samples, i = [], 0
+    while len(samples) < n_samples and any(v[i:] for v in by_class.values()):
+        for entries in by_class.values():
+            if i < len(entries) and len(samples) < n_samples:
+                samples.append(entries[i])
+        i += 1
+    logger.info(f"  [Validate] classes: {[s.get('class') for s in samples]}")
+
     gen     = torch.Generator(device=device).manual_seed(seed)
 
     cell = 256  # thumbnail size per cell

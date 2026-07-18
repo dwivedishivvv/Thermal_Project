@@ -1,116 +1,146 @@
 /**
- * app.js — ThermoVision AI Frontend Logic
- * =========================================
- * Handles: file upload, drag-and-drop, settings sliders,
- * API call to backend, progress simulation, comparison slider,
- * lightbox, toasts, and API health-check polling.
+ * app.js — ThermoVision AI frontend logic
+ * =======================================
+ * Upload -> POST /api/generate -> display result.
+ *
+ * API contract is unchanged: multipart/form-data POST with the same field
+ * names, reading the same X-* response headers.
+ *
+ * Image fidelity: the response blob is handed straight to <img> via
+ * URL.createObjectURL and to the download link as-is. There is no canvas,
+ * no resize, and no re-encode anywhere in this file — what the model returns
+ * is exactly what is displayed and downloaded.
  */
 
 "use strict";
 
 // ── Configuration ────────────────────────────────────────────────────────────
 const CONFIG = {
-  API_BASE:       "http://localhost:5000",   // Backend Flask/FastAPI server
-  GENERATE_PATH:  "/api/generate",           // POST endpoint
-  HEALTH_PATH:    "/api/health",             // GET health-check endpoint
-  HEALTH_INTERVAL: 30000,                    // 30s poll (was 8s — too frequent during load)
-  MAX_FILE_MB:    50,                        // Max upload size in MB
-  ALLOWED_TYPES:  ["image/png", "image/jpeg", "image/bmp", "image/tiff", "image/webp"],
+  API_BASE:        "http://localhost:5000",
+  GENERATE_PATH:   "/api/generate",
+  HEALTH_PATH:     "/api/health",
+  HEALTH_INTERVAL: 30000,
+  MAX_FILE_MB:     50,
+  ALLOWED_TYPES:   ["image/png", "image/jpeg", "image/bmp", "image/tiff", "image/webp"],
 };
 
-// ── State ─────────────────────────────────────────────────────────────────────
+// Prompts sent to the backend. "" lets the backend apply its own default
+// (see backend/pipeline/inference.py DEFAULT_POSITIVE_PROMPT).
+const SUBJECT_PROMPTS = {
+  auto:    "",
+  desert:  "a color photo of a desert landscape, golden sand dunes, clear sky, soft diffuse lighting, photorealistic",
+  car:     "a photorealistic RGB color photograph of a car, natural vehicle colors, sharp focus, high detail, DSLR photography",
+  flower:  "a photorealistic RGB color photograph of a flower, vivid natural petals, vibrant colors, sharp focus, high detail, DSLR photography, macro photography",
+  thermal: "a photorealistic RGB color photograph of an outdoor urban scene, natural street lighting, vivid and realistic colors, sharp focus, high detail, DSLR photography",
+};
+
+const PRESETS = {
+  fast:     { steps: 20, guidance: 7.5, controlnet: 0.8, label: "Fast" },
+  balanced: { steps: 50, guidance: 7.5, controlnet: 0.9, label: "Balanced" },
+  best:     { steps: 80, guidance: 7.5, controlnet: 0.9, label: "Best" },
+};
+
+// ── State ────────────────────────────────────────────────────────────────────
 const state = {
   file:       null,
-  resultUrl:  null,
+  inputUrl:   null,   // object URL for the uploaded file
+  resultUrl:  null,   // object URL for the model output blob
   isLoading:  false,
   apiOnline:  false,
-  subject:    "auto",   // "auto" | "car" | "flower" | "thermal"
+  subject:    "auto",
 };
 
-// ── DOM Refs ─────────────────────────────────────────────────────────────────
+// ── DOM ──────────────────────────────────────────────────────────────────────
 const $ = id => document.getElementById(id);
 
 const dom = {
-  fileInput:         $("fileInput"),
-  dropZone:          $("dropZone"),
-  dropIdle:          $("dropIdle"),
-  dropPreview:       $("dropPreview"),
-  previewImg:        $("previewImg"),
-  previewName:       $("previewName"),
-  previewSize:       $("previewSize"),
-  replaceBtn:        $("replaceBtn"),
-  convertBtn:        $("convertBtn"),
-  downloadBtn:       $("downloadBtn"),
+  fileInput:      $("fileInput"),
+  dropZone:       $("dropZone"),
+  dropIdle:       $("dropIdle"),
+  dropPreview:    $("dropPreview"),
+  previewImg:     $("previewImg"),
+  fileMeta:       $("fileMeta"),
+  previewName:    $("previewName"),
+  previewSize:    $("previewSize"),
+  browseBtn:      $("browseBtn"),
+  replaceBtn:     $("replaceBtn"),
+  convertBtn:     $("convertBtn"),
+  convertBtnLabel:$("convertBtnLabel"),
+  downloadBtn:    $("downloadBtn"),
 
-  guidanceScale:     $("guidanceScale"),
-  guidanceScaleVal:  $("guidanceScaleVal"),
-  inferenceSteps:    $("inferenceSteps"),
-  inferenceStepsVal: $("inferenceStepsVal"),
-  controlnetScale:   $("controlnetScale"),
-  controlnetScaleVal:$("controlnetScaleVal"),
-  seedInput:         $("seedInput"),
+  guidanceScale:      $("guidanceScale"),
+  guidanceScaleVal:   $("guidanceScaleVal"),
+  inferenceSteps:     $("inferenceSteps"),
+  inferenceStepsVal:  $("inferenceStepsVal"),
+  controlnetScale:    $("controlnetScale"),
+  controlnetScaleVal: $("controlnetScaleVal"),
+  seedInput:          $("seedInput"),
+  autoBestToggle:     $("autoBestToggle"),
 
-  resultIdle:        $("resultIdle"),
-  resultProgress:    $("resultProgress"),
-  resultImageWrap:   $("resultImageWrap"),
-  resultError:       $("resultError"),
-  resultImg:         $("resultImg"),
-  progressBar:       $("progressBar"),
-  progressStep:      $("progressStep"),
-  progressPct:       $("progressPct"),
-  errorMsg:          $("errorMsg"),
-  retryBtn:          $("retryBtn"),
+  presetFast:     $("presetFast"),
+  presetBalanced: $("presetBalanced"),
+  presetBest:     $("presetBest"),
+  subjectBtns:    document.querySelectorAll("[data-subject]"),
 
-  metaCard:          $("metaCard"),
-  metaSteps:         $("metaSteps"),
-  metaGuidance:      $("metaGuidance"),
-  metaSeed:          $("metaSeed"),
-  metaTime:          $("metaTime"),
+  resultIdle:      $("resultIdle"),
+  resultProgress:  $("resultProgress"),
+  resultImageWrap: $("resultImageWrap"),
+  resultError:     $("resultError"),
+  resultImg:       $("resultImg"),
+  progressDetail:  $("progressDetail"),
+  progressTimer:   $("progressTimer"),
+  errorMsg:        $("errorMsg"),
+  retryBtn:        $("retryBtn"),
 
-  compareSection:    $("compareSection"),
-  compareWrapper:    $("compareWrapper"),
-  compareBtn:        $("compareBtn"),
-  compareIR:         $("compareIR"),
-  compareRGB:        $("compareRGB"),
-  closeCompareBtn:   $("closeCompareBtn"),
-  sliderHandle:      $("sliderHandle"),
+  metaCard:     $("metaCard"),
+  metaRes:      $("metaRes"),
+  metaSteps:    $("metaSteps"),
+  metaGuidance: $("metaGuidance"),
+  metaSeed:     $("metaSeed"),
+  metaTime:     $("metaTime"),
 
-  fullscreenBtn:     $("fullscreenBtn"),
-  lightbox:          $("lightbox"),
-  lightboxBackdrop:  $("lightboxBackdrop"),
-  lightboxClose:     $("lightboxClose"),
-  lightboxImg:       $("lightboxImg"),
+  compareSection:  $("compareSection"),
+  compareBtn:      $("compareBtn"),
+  closeCompareBtn: $("closeCompareBtn"),
+  comparePair:     $("comparePair"),
+  pairInput:       $("pairInput"),
+  pairOutput:      $("pairOutput"),
+  modeSideBySide:  $("modeSideBySide"),
+  modeSlider:      $("modeSlider"),
+  compareWrapper:  $("compareWrapper"),
+  compareIR:       $("compareIR"),
+  compareRGB:      $("compareRGB"),
+  sliderHandle:    $("sliderHandle"),
 
-  apiStatusDot:      $("apiStatusDot"),
-  apiStatusText:     $("apiStatusText"),
-  apiBadge:          $("apiBadge"),
-  toastContainer:    $("toastContainer"),
+  fullscreenBtn:    $("fullscreenBtn"),
+  lightbox:         $("lightbox"),
+  lightboxBackdrop: $("lightboxBackdrop"),
+  lightboxClose:    $("lightboxClose"),
+  lightboxImg:      $("lightboxImg"),
+  lightboxInfo:     $("lightboxInfo"),
 
-  // Presets + Auto-Best + Subject
-  presetFast:        $("presetFast"),
-  presetBalanced:    $("presetBalanced"),
-  presetBest:        $("presetBest"),
-  autoBestToggle:    $("autoBestToggle"),
-  subjectBtns:       document.querySelectorAll(".subject-btn"),
+  apiStatusDot:   $("apiStatusDot"),
+  apiStatusText:  $("apiStatusText"),
+  toastContainer: $("toastContainer"),
 };
 
-// ── Utility: Format file size ─────────────────────────────────────────────────
+// ── Utilities ────────────────────────────────────────────────────────────────
 function formatSize(bytes) {
-  if (bytes < 1024)       return `${bytes} B`;
-  if (bytes < 1024**2)    return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024)    return `${bytes} B`;
+  if (bytes < 1024**2) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024**2).toFixed(2)} MB`;
 }
 
-// ── Toast Notifications ───────────────────────────────────────────────────────
 function showToast(message, type = "info", duration = 4000) {
-  const icons = {
-    success: "✔",
-    error:   "✘",
-    info:    "ℹ",
-  };
+  const icons = { success: "✔", error: "✕", info: "i" };
   const toast = document.createElement("div");
   toast.className = `toast toast-${type}`;
-  toast.innerHTML = `<span>${icons[type] || "ℹ"}</span><span>${message}</span>`;
+  // textContent (not innerHTML) — message may contain a server error string.
+  const icon = document.createElement("span");
+  icon.textContent = icons[type] || icons.info;
+  const text = document.createElement("span");
+  text.textContent = message;
+  toast.append(icon, text);
   dom.toastContainer.appendChild(toast);
 
   setTimeout(() => {
@@ -119,56 +149,45 @@ function showToast(message, type = "info", duration = 4000) {
   }, duration);
 }
 
-// ── Range Slider: Update fill percentage ──────────────────────────────────────
+// ── Sliders ──────────────────────────────────────────────────────────────────
 function updateSliderFill(input) {
   const min = parseFloat(input.min);
   const max = parseFloat(input.max);
-  const val = parseFloat(input.value);
-  const pct = ((val - min) / (max - min)) * 100;
+  const pct = ((parseFloat(input.value) - min) / (max - min)) * 100;
   input.style.setProperty("--pct", `${pct}%`);
 }
 
 function initSliders() {
-  const sliders = [
-    { el: dom.guidanceScale,    label: dom.guidanceScaleVal    },
-    { el: dom.inferenceSteps,   label: dom.inferenceStepsVal   },
-    { el: dom.controlnetScale,  label: dom.controlnetScaleVal  },
-  ];
-  sliders.forEach(({ el, label }) => {
+  [
+    { el: dom.guidanceScale,   label: dom.guidanceScaleVal   },
+    { el: dom.inferenceSteps,  label: dom.inferenceStepsVal  },
+    { el: dom.controlnetScale, label: dom.controlnetScaleVal },
+  ].forEach(({ el, label }) => {
     updateSliderFill(el);
     el.addEventListener("input", () => {
       label.textContent = el.value;
       updateSliderFill(el);
-      // Deactivate all presets when user manually adjusts
-      [dom.presetFast, dom.presetBalanced, dom.presetBest].forEach(b => b.classList.remove("preset-active"));
+      // Manual adjustment means no preset is active any more.
+      [dom.presetFast, dom.presetBalanced, dom.presetBest]
+        .forEach(b => b.classList.remove("chip-active"));
     });
   });
 }
 
-// ── Preset Buttons ────────────────────────────────────────────────────────────
-const PRESETS = {
-  fast:     { steps: 20,  guidance: 7.5, controlnet: 0.8, label: "Fast" },
-  balanced: { steps: 50,  guidance: 7.5, controlnet: 0.9, label: "Balanced" },
-  best:     { steps: 80,  guidance: 7.5, controlnet: 0.9, label: "Best Quality" },
-};
-
 function applyPreset(key) {
   const p = PRESETS[key];
-  // Update sliders
-  dom.inferenceSteps.value   = p.steps;
-  dom.guidanceScale.value    = p.guidance;
-  dom.controlnetScale.value  = p.controlnet;
-  // Update labels
-  dom.inferenceStepsVal.textContent   = p.steps;
-  dom.guidanceScaleVal.textContent    = p.guidance;
-  dom.controlnetScaleVal.textContent  = p.controlnet;
-  // Update fills
+  dom.inferenceSteps.value  = p.steps;
+  dom.guidanceScale.value   = p.guidance;
+  dom.controlnetScale.value = p.controlnet;
+  dom.inferenceStepsVal.textContent  = p.steps;
+  dom.guidanceScaleVal.textContent   = p.guidance;
+  dom.controlnetScaleVal.textContent = p.controlnet;
   [dom.inferenceSteps, dom.guidanceScale, dom.controlnetScale].forEach(updateSliderFill);
-  // Highlight active button
-  [dom.presetFast, dom.presetBalanced, dom.presetBest].forEach(b => b.classList.remove("preset-active"));
-  const btnMap = { fast: dom.presetFast, balanced: dom.presetBalanced, best: dom.presetBest };
-  btnMap[key].classList.add("preset-active");
-  showToast(`Preset applied: ${p.label}`, "info", 2000);
+
+  [dom.presetFast, dom.presetBalanced, dom.presetBest]
+    .forEach(b => b.classList.remove("chip-active"));
+  ({ fast: dom.presetFast, balanced: dom.presetBalanced, best: dom.presetBest })[key]
+    .classList.add("chip-active");
 }
 
 function initPresets() {
@@ -177,179 +196,132 @@ function initPresets() {
   dom.presetBest.addEventListener("click",     () => applyPreset("best"));
 }
 
-// ── File Validation ───────────────────────────────────────────────────────────
+// ── File handling ────────────────────────────────────────────────────────────
 function validateFile(file) {
   if (!CONFIG.ALLOWED_TYPES.includes(file.type)) {
-    showToast("Unsupported file type. Please upload PNG, JPG, BMP, or TIFF.", "error");
+    showToast("Unsupported file type. Use PNG, JPG, BMP, or TIFF.", "error");
     return false;
   }
-  const maxBytes = CONFIG.MAX_FILE_MB * 1024 * 1024;
-  if (file.size > maxBytes) {
-    showToast(`File too large. Maximum size is ${CONFIG.MAX_FILE_MB} MB.`, "error");
+  if (file.size > CONFIG.MAX_FILE_MB * 1024 * 1024) {
+    showToast(`File too large. Maximum is ${CONFIG.MAX_FILE_MB} MB.`, "error");
     return false;
   }
   return true;
 }
 
-// ── Load File into Preview ────────────────────────────────────────────────────
 function loadFile(file) {
   if (!validateFile(file)) return;
 
   state.file = file;
+  if (state.inputUrl) URL.revokeObjectURL(state.inputUrl);
+  state.inputUrl = URL.createObjectURL(file);
 
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    dom.previewImg.src = e.target.result;
-    dom.previewName.textContent = file.name;
-    dom.previewSize.textContent = formatSize(file.size);
+  dom.previewImg.src = state.inputUrl;
+  dom.previewName.textContent = file.name;
+  dom.previewSize.textContent = formatSize(file.size);
 
-    dom.dropIdle.classList.add("hidden");
-    dom.dropPreview.classList.remove("hidden");
-    dom.convertBtn.disabled = false;
+  dom.dropIdle.classList.add("hidden");
+  dom.dropPreview.classList.remove("hidden");
+  dom.fileMeta.classList.remove("hidden");
+  dom.replaceBtn.classList.remove("hidden");
+  dom.convertBtn.disabled = false;
 
-    // Reset result area
-    showResultState("idle");
-    dom.downloadBtn.classList.add("hidden");
-    dom.metaCard.classList.add("hidden");
-    dom.compareSection.classList.add("hidden");
-    state.resultUrl = null;
-  };
-  reader.readAsDataURL(file);
-  showToast("Image loaded. Ready to generate.", "success");
+  // Reset the output side — the previous result no longer matches this input.
+  showResultState("idle");
+  [dom.downloadBtn, dom.compareBtn, dom.fullscreenBtn, dom.metaCard, dom.compareSection]
+    .forEach(el => el.classList.add("hidden"));
+  if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
+  state.resultUrl = null;
 }
 
-// ── Drag & Drop ───────────────────────────────────────────────────────────────
 function initDragDrop() {
   const zone = dom.dropZone;
 
   zone.addEventListener("click", (e) => {
-    if (e.target === zone || e.target.closest(".drop-zone-idle")) {
+    if (!dom.dropIdle.classList.contains("hidden") && !e.target.closest("button")) {
       dom.fileInput.click();
     }
   });
+  dom.browseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    dom.fileInput.click();
+  });
+  dom.replaceBtn.addEventListener("click", () => dom.fileInput.click());
 
   zone.addEventListener("dragover", (e) => {
     e.preventDefault();
     zone.classList.add("drag-over");
   });
-
-  zone.addEventListener("dragleave", () => {
-    zone.classList.remove("drag-over");
-  });
-
+  zone.addEventListener("dragleave", () => zone.classList.remove("drag-over"));
   zone.addEventListener("drop", (e) => {
     e.preventDefault();
     zone.classList.remove("drag-over");
-    const file = e.dataTransfer.files[0];
-    if (file) loadFile(file);
+    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
   });
 
   dom.fileInput.addEventListener("change", () => {
     if (dom.fileInput.files[0]) loadFile(dom.fileInput.files[0]);
   });
-
-  dom.replaceBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    dom.fileInput.click();
-  });
 }
 
-// ── Result State Manager ──────────────────────────────────────────────────────
-function showResultState(state) {
+// ── Result states ────────────────────────────────────────────────────────────
+function showResultState(name) {
   dom.resultIdle.classList.add("hidden");
   dom.resultProgress.classList.add("hidden");
   dom.resultImageWrap.classList.add("hidden");
   dom.resultError.classList.add("hidden");
 
-  switch (state) {
-    case "idle":     dom.resultIdle.classList.remove("hidden");     break;
-    case "progress": dom.resultProgress.classList.remove("hidden"); break;
-    case "result":   dom.resultImageWrap.classList.remove("hidden");break;
-    case "error":    dom.resultError.classList.remove("hidden");    break;
-  }
+  ({
+    idle:     dom.resultIdle,
+    progress: dom.resultProgress,
+    result:   dom.resultImageWrap,
+    error:    dom.resultError,
+  })[name]?.classList.remove("hidden");
 }
 
-// ── Progress Simulation ───────────────────────────────────────────────────────
-// Simulates progress bar while waiting for the API response.
-const PROGRESS_STEPS = [
-  { pct: 5,   msg: "Loading model pipeline..." },
-  { pct: 15,  msg: "Encoding thermal image..." },
-  { pct: 25,  msg: "Initializing ControlNet..." },
-  { pct: 40,  msg: "Running diffusion steps..." },
-  { pct: 60,  msg: "Applying LoRA weights..." },
-  { pct: 75,  msg: "Denoising latent space..." },
-  { pct: 88,  msg: "Decoding VAE output..." },
-  { pct: 95,  msg: "Post-processing image..." },
-];
+// Honest elapsed-time readout. The backend does not stream progress, so this
+// reports real elapsed seconds rather than inventing a percentage.
+let timerInterval = null;
 
-let progressInterval = null;
-let progressIdx = 0;
+function startTimer() {
+  const t0 = Date.now();
+  dom.progressTimer.textContent = "0.0s";
+  dom.progressDetail.textContent = dom.autoBestToggle.checked
+    ? "Generating 3 candidates, then picking the sharpest"
+    : "Running the diffusion pipeline";
 
-function startProgressSimulation() {
-  progressIdx = 0;
-  dom.progressBar.style.width = "0%";
-  dom.progressPct.textContent = "0%";
-  dom.progressStep.textContent = "Initializing...";
-
-  progressInterval = setInterval(() => {
-    if (progressIdx < PROGRESS_STEPS.length) {
-      const step = PROGRESS_STEPS[progressIdx];
-      dom.progressBar.style.width = `${step.pct}%`;
-      dom.progressPct.textContent = `${step.pct}%`;
-      dom.progressStep.textContent = step.msg;
-      progressIdx++;
-    }
-  }, 800);
+  timerInterval = setInterval(() => {
+    dom.progressTimer.textContent = `${((Date.now() - t0) / 1000).toFixed(1)}s`;
+  }, 100);
 }
 
-function stopProgressSimulation(finalPct = 100, finalMsg = "Complete!") {
-  clearInterval(progressInterval);
-  progressInterval = null;
-  dom.progressBar.style.width = `${finalPct}%`;
-  dom.progressPct.textContent = `${finalPct}%`;
-  dom.progressStep.textContent = finalMsg;
+function stopTimer() {
+  clearInterval(timerInterval);
+  timerInterval = null;
 }
 
-// ── Generate: Call Backend API ────────────────────────────────────────────────
+// ── Generate ─────────────────────────────────────────────────────────────────
 async function generateImage() {
   if (!state.file || state.isLoading) return;
 
   state.isLoading = true;
   dom.convertBtn.disabled = true;
-  dom.convertBtn.querySelector(".btn-convert-idle").classList.add("hidden");
-  dom.convertBtn.querySelector(".btn-convert-loading").classList.remove("hidden");
-
+  dom.convertBtnLabel.textContent = "Generating…";
   showResultState("progress");
-  startProgressSimulation();
+  startTimer();
 
   const startTime = Date.now();
 
-  // Subject-specific prompts — must match backend PROMPT_PRESETS keys
-  const SUBJECT_PROMPTS = {
-    auto:    "",   // empty = backend uses generic default
-    car:     "a photorealistic RGB color photograph of a car, natural vehicle colors, sharp focus, high detail, DSLR photography",
-    flower:  "a photorealistic RGB color photograph of a flower, vivid natural petals, vibrant colors, sharp focus, high detail, DSLR photography, macro photography",
-    thermal: "a photorealistic RGB color photograph of an outdoor urban scene, natural street lighting, vivid and realistic colors, sharp focus, high detail, DSLR photography",
-  };
-  const selectedPrompt = SUBJECT_PROMPTS[state.subject] || "";
-
-  // Build form data
-  const isAutoBest = dom.autoBestToggle?.checked || false;
   const formData = new FormData();
   formData.append("image",            state.file);
-  formData.append("prompt",           selectedPrompt);
+  formData.append("prompt",           SUBJECT_PROMPTS[state.subject] || "");
   formData.append("negative_prompt",  "");
   formData.append("guidance_scale",   dom.guidanceScale.value);
   formData.append("num_steps",        dom.inferenceSteps.value);
   formData.append("controlnet_scale", dom.controlnetScale.value);
   formData.append("seed",             dom.seedInput.value);
-  formData.append("auto_best",        isAutoBest ? "true" : "false");
+  formData.append("auto_best",        dom.autoBestToggle.checked ? "true" : "false");
   formData.append("num_candidates",   "3");
-
-  // Update button label for auto-best
-  if (isAutoBest) {
-    dom.convertBtn.querySelector(".btn-convert-loading").innerHTML = `<span class="spinner"></span> Finding Best...`;
-  }
 
   try {
     const response = await fetch(`${CONFIG.API_BASE}${CONFIG.GENERATE_PATH}`, {
@@ -357,77 +329,76 @@ async function generateImage() {
       body:   formData,
     });
 
-    stopProgressSimulation(100, "Finalizing...");
-
     if (!response.ok) {
-      let errMsg = `Server error: ${response.status} ${response.statusText}`;
+      let errMsg = `Server error ${response.status}: ${response.statusText}`;
       try {
         const errBody = await response.json();
-        errMsg = errBody.error || errBody.message || errMsg;
-      } catch {}
+        errMsg = errBody.detail || errBody.error || errBody.message || errMsg;
+      } catch { /* non-JSON error body — keep the status text */ }
       throw new Error(errMsg);
     }
 
-    // Check content type — FastAPI backend returns image/png directly
+    const meta = {
+      seed:     response.headers.get("X-Generation-Seed") || dom.seedInput.value,
+      steps:    response.headers.get("X-Inference-Steps") || dom.inferenceSteps.value,
+      guidance: response.headers.get("X-Guidance-Scale")  || dom.guidanceScale.value,
+      elapsed:  response.headers.get("X-Elapsed-Seconds"),
+    };
+
     const contentType = response.headers.get("Content-Type") || "";
     let resultBlob;
-
-    // Read metadata from custom response headers sent by FastAPI
-    const headerMeta = {
-      seed:     response.headers.get("X-Generation-Seed")  || dom.seedInput.value,
-      steps:    response.headers.get("X-Inference-Steps")  || dom.inferenceSteps.value,
-      guidance: response.headers.get("X-Guidance-Scale")   || dom.guidanceScale.value,
-      elapsed:  response.headers.get("X-Elapsed-Seconds")  || null,
-      reqId:    response.headers.get("X-Request-ID")       || null,
-    };
 
     if (contentType.includes("image")) {
       resultBlob = await response.blob();
     } else {
-      // Backend might return JSON with base64
+      // Fallback for a JSON response shape (kept from the original client).
       const data = await response.json();
       if (data.image_base64) {
-        const byteChars = atob(data.image_base64);
-        const byteArr   = new Uint8Array(byteChars.length);
-        for (let i = 0; i < byteChars.length; i++) {
-          byteArr[i] = byteChars.charCodeAt(i);
-        }
-        resultBlob = new Blob([byteArr], { type: "image/png" });
+        const bytes = Uint8Array.from(atob(data.image_base64), c => c.charCodeAt(0));
+        resultBlob = new Blob([bytes], { type: "image/png" });
       } else if (data.image_url) {
-        state.resultUrl = data.image_url;
-        showResult(data.image_url, headerMeta.elapsed || ((Date.now() - startTime) / 1000).toFixed(2), headerMeta);
+        showResult(data.image_url, meta.elapsed || ((Date.now() - startTime) / 1000).toFixed(2), meta);
         return;
       } else {
         throw new Error("Unexpected response format from server.");
       }
     }
 
+    if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
     const objectUrl = URL.createObjectURL(resultBlob);
-    state.resultUrl = objectUrl;
-
-    const elapsedSec = headerMeta.elapsed || ((Date.now() - startTime) / 1000).toFixed(2);
-    showResult(objectUrl, elapsedSec, headerMeta);
+    showResult(objectUrl, meta.elapsed || ((Date.now() - startTime) / 1000).toFixed(2), meta);
 
   } catch (err) {
-    stopProgressSimulation(0, "Failed.");
     showResultState("error");
-    dom.errorMsg.textContent = err.message || "Unknown error.";
-    showToast(`Generation failed: ${err.message}`, "error");
+    const msg = err instanceof TypeError
+      ? "Could not reach the backend. Is the server running on port 5000?"
+      : (err.message || "Unknown error.");
+    dom.errorMsg.textContent = msg;
+    showToast(msg, "error");
     console.error("[ThermoVision] Generation error:", err);
   } finally {
+    stopTimer();
     state.isLoading = false;
     dom.convertBtn.disabled = false;
-    dom.convertBtn.querySelector(".btn-convert-idle").classList.remove("hidden");
-    dom.convertBtn.querySelector(".btn-convert-loading").classList.add("hidden");
+    dom.convertBtnLabel.textContent = "Generate RGB image";
   }
 }
 
 function showResult(url, elapsedSec, meta) {
+  state.resultUrl = url;
+
+  // Report the model's true output resolution once the blob has decoded.
+  dom.resultImg.onload = () => {
+    dom.metaRes.textContent =
+      `${dom.resultImg.naturalWidth} × ${dom.resultImg.naturalHeight}`;
+  };
   dom.resultImg.src = url;
   showResultState("result");
 
-  // Update download button
-  dom.downloadBtn.classList.remove("hidden");
+  [dom.downloadBtn, dom.compareBtn, dom.fullscreenBtn, dom.metaCard]
+    .forEach(el => el.classList.remove("hidden"));
+
+  // Downloads the original bytes straight from the blob — no re-encode.
   dom.downloadBtn.onclick = () => {
     const a = document.createElement("a");
     a.href = url;
@@ -435,59 +406,57 @@ function showResult(url, elapsedSec, meta) {
     a.click();
   };
 
-  // Update metadata card — prefer values from backend headers
-  dom.metaCard.classList.remove("hidden");
   dom.metaSteps.textContent    = meta?.steps    ?? dom.inferenceSteps.value;
   dom.metaGuidance.textContent = meta?.guidance ?? dom.guidanceScale.value;
   dom.metaSeed.textContent     = meta?.seed     ?? dom.seedInput.value;
   dom.metaTime.textContent     = elapsedSec ? `${elapsedSec}s` : "—";
 
-  showToast("RGB image generated successfully!", "success");
+  showToast("RGB image generated.", "success");
 }
 
-// ── Compare Slider ────────────────────────────────────────────────────────────
+// ── Comparison ───────────────────────────────────────────────────────────────
 let isDraggingSlider = false;
 
-function initCompareSlider() {
+function setCompareMode(mode) {
+  const slider = mode === "slider";
+  dom.comparePair.classList.toggle("hidden", slider);
+  dom.compareWrapper.classList.toggle("hidden", !slider);
+  dom.modeSlider.classList.toggle("chip-active", slider);
+  dom.modeSideBySide.classList.toggle("chip-active", !slider);
+  if (slider) resetSlider();
+}
+
+function initCompare() {
   dom.compareBtn.addEventListener("click", () => {
-    if (!state.resultUrl || !state.file) return;
-
-    // Set images
-    const reader = new FileReader();
-    reader.onload = (e) => { dom.compareIR.src = e.target.result; };
-    reader.readAsDataURL(state.file);
+    if (!state.resultUrl || !state.inputUrl) return;
+    dom.pairInput.src  = state.inputUrl;
+    dom.pairOutput.src = state.resultUrl;
+    dom.compareIR.src  = state.inputUrl;
     dom.compareRGB.src = state.resultUrl;
-
     dom.compareSection.classList.remove("hidden");
+    setCompareMode("side");
     dom.compareSection.scrollIntoView({ behavior: "smooth", block: "start" });
-    resetSlider();
   });
 
   dom.closeCompareBtn.addEventListener("click", () => {
     dom.compareSection.classList.add("hidden");
   });
+  dom.modeSideBySide.addEventListener("click", () => setCompareMode("side"));
+  dom.modeSlider.addEventListener("click",     () => setCompareMode("slider"));
 
-  // Drag logic
   const wrapper = dom.compareWrapper;
-  const handle  = dom.sliderHandle;
   const before  = wrapper.querySelector(".compare-before");
 
   function moveSlider(clientX) {
     const rect = wrapper.getBoundingClientRect();
-    let pct    = (clientX - rect.left) / rect.width;
-    pct        = Math.max(0.02, Math.min(0.98, pct));
-    before.style.clipPath = `inset(0 ${(1 - pct) * 100}% 0 0)`;
-    handle.style.left     = `${pct * 100}%`;
+    const pct  = Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width));
+    before.style.clipPath      = `inset(0 ${(1 - pct) * 100}% 0 0)`;
+    dom.sliderHandle.style.left = `${pct * 100}%`;
   }
 
-  wrapper.addEventListener("mousedown", (e) => {
-    isDraggingSlider = true;
-    moveSlider(e.clientX);
-  });
-  window.addEventListener("mousemove", (e) => {
-    if (isDraggingSlider) moveSlider(e.clientX);
-  });
-  window.addEventListener("mouseup", () => { isDraggingSlider = false; });
+  wrapper.addEventListener("mousedown", (e) => { isDraggingSlider = true; moveSlider(e.clientX); });
+  window.addEventListener("mousemove", (e) => { if (isDraggingSlider) moveSlider(e.clientX); });
+  window.addEventListener("mouseup",   () => { isDraggingSlider = false; });
 
   wrapper.addEventListener("touchstart", (e) => {
     isDraggingSlider = true;
@@ -500,44 +469,35 @@ function initCompareSlider() {
 }
 
 function resetSlider() {
-  const before = dom.compareWrapper.querySelector(".compare-before");
-  before.style.clipPath = "inset(0 50% 0 0)";
+  dom.compareWrapper.querySelector(".compare-before").style.clipPath = "inset(0 50% 0 0)";
   dom.sliderHandle.style.left = "50%";
 }
 
-// ── Lightbox ──────────────────────────────────────────────────────────────────
+// ── Lightbox ─────────────────────────────────────────────────────────────────
+function closeLightbox() {
+  dom.lightbox.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
 function initLightbox() {
   dom.fullscreenBtn.addEventListener("click", () => {
     if (!state.resultUrl) return;
     dom.lightboxImg.src = state.resultUrl;
+    dom.lightboxInfo.textContent =
+      `${dom.resultImg.naturalWidth} × ${dom.resultImg.naturalHeight} · actual size`;
     dom.lightbox.classList.remove("hidden");
     document.body.style.overflow = "hidden";
   });
 
-  [dom.lightboxClose, dom.lightboxBackdrop].forEach(el => {
-    el.addEventListener("click", () => {
-      dom.lightbox.classList.add("hidden");
-      document.body.style.overflow = "";
-    });
-  });
+  [dom.lightboxClose, dom.lightboxBackdrop]
+    .forEach(el => el.addEventListener("click", closeLightbox));
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      dom.lightbox.classList.add("hidden");
-      document.body.style.overflow = "";
-    }
+    if (e.key === "Escape" && !dom.lightbox.classList.contains("hidden")) closeLightbox();
   });
 }
 
-// ── Retry Button ──────────────────────────────────────────────────────────────
-function initRetry() {
-  dom.retryBtn.addEventListener("click", () => {
-    showResultState("idle");
-    generateImage();
-  });
-}
-
-// ── API Health Check ──────────────────────────────────────────────────────────
+// ── Health check ─────────────────────────────────────────────────────────────
 async function checkApiHealth() {
   try {
     const ctrl = new AbortController();
@@ -548,99 +508,61 @@ async function checkApiHealth() {
     });
     clearTimeout(timeout);
 
+    // 200 = pipeline ready; 503 = server up but model still loading.
     if (res.ok) {
-      setApiStatus(true);
+      setApiStatus("online");
+    } else if (res.status === 503) {
+      setApiStatus("loading");
     } else {
-      setApiStatus(false);
+      setApiStatus("offline");
     }
   } catch {
-    setApiStatus(false);
+    setApiStatus("offline");
   }
 }
 
-function setApiStatus(online) {
-  state.apiOnline = online;
-  const dot  = dom.apiStatusDot;
-  const text = dom.apiStatusText;
-  const badge= dom.apiBadge;
-
-  if (online) {
-    dot.className   = "status-dot online";
-    text.textContent= "API Online";
-    badge.textContent = "Online";
-    badge.className   = "api-badge online";
-  } else {
-    dot.className   = "status-dot offline";
-    text.textContent= "API Offline";
-    badge.textContent = "Offline";
-    badge.className   = "api-badge";
-  }
+function setApiStatus(status) {
+  state.apiOnline = status === "online";
+  const label = { online: "Model ready", loading: "Model loading…", offline: "Backend offline" }[status];
+  dom.apiStatusDot.className = `status-dot ${status === "online" ? "online" : status === "offline" ? "offline" : ""}`;
+  dom.apiStatusText.textContent = label;
 }
 
-// ── Clipboard paste support ───────────────────────────────────────────────────
-document.addEventListener("paste", (e) => {
-  const items = e.clipboardData?.items;
-  if (!items) return;
-  for (const item of items) {
-    if (item.type.startsWith("image/")) {
-      const file = item.getAsFile();
-      if (file) {
-        loadFile(file);
-        showToast("Image pasted from clipboard!", "info");
-        break;
-      }
-    }
-  }
-});
-
-// ── Convert button ────────────────────────────────────────────────────────────
-dom.convertBtn.addEventListener("click", generateImage);
-
-// ── Keyboard: Enter to convert ────────────────────────────────────────────────
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.ctrlKey && state.file && !state.isLoading) {
-    generateImage();
-  }
-});
-
-// ── Smooth Nav ────────────────────────────────────────────────────────────────
-document.querySelectorAll(".nav-pill").forEach(link => {
-  link.addEventListener("click", function () {
-    document.querySelectorAll(".nav-pill").forEach(l => l.classList.remove("active"));
-    this.classList.add("active");
-  });
-});
-
-// ── Init ──────────────────────────────────────────────────────────────────────
+// ── Init ─────────────────────────────────────────────────────────────────────
 function init() {
   initSliders();
   initPresets();
   initDragDrop();
-  initCompareSlider();
+  initCompare();
   initLightbox();
-  initRetry();
 
-  // Subject selector — updates which prompt is sent with the request
+  dom.convertBtn.addEventListener("click", generateImage);
+  dom.retryBtn.addEventListener("click", generateImage);
+
   dom.subjectBtns.forEach(btn => {
     btn.addEventListener("click", () => {
-      dom.subjectBtns.forEach(b => b.classList.remove("subject-active"));
-      btn.classList.add("subject-active");
+      dom.subjectBtns.forEach(b => b.classList.remove("chip-active"));
+      btn.classList.add("chip-active");
       state.subject = btn.dataset.subject || "auto";
     });
   });
 
-  // Initial API check + polling
+  document.addEventListener("paste", (e) => {
+    for (const item of e.clipboardData?.items || []) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) { loadFile(file); showToast("Image pasted from clipboard.", "info"); }
+        break;
+      }
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.ctrlKey && state.file && !state.isLoading) generateImage();
+  });
+
   checkApiHealth();
   setInterval(checkApiHealth, CONFIG.HEALTH_INTERVAL);
-
-  // Tooltip on Ctrl+Enter
-  dom.convertBtn.title = "Tip: Press Ctrl+Enter to generate";
-
-  console.log(
-    "%c ThermoVision AI ",
-    "background: linear-gradient(135deg, #f97316, #a855f7); color: white; font-size: 14px; font-weight: bold; padding: 4px 12px; border-radius: 6px;"
-  );
-  console.log("%c Frontend initialized. Backend: " + CONFIG.API_BASE, "color: #8899bb; font-size: 11px;");
 }
 
 document.addEventListener("DOMContentLoaded", init);

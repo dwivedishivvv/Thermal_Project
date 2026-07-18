@@ -15,13 +15,33 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Stable Diffusion v1.5 base weights (local folder or HuggingFace repo id)
 SD_MODEL_PATH = str(PROJECT_ROOT / "stable-diffusion-v1-5")
 
+# Trained model from the Colab ControlNet+LoRA run (scripts/train.py).
+# Downloaded from Drive as final_model/ containing controlnet/ and lora/.
+# Both must come from the SAME run — a ControlNet and LoRA trained separately
+# were never optimized against each other and will degrade output.
+TRAINED_MODEL_DIR = PROJECT_ROOT / "final_model"
+
 # ControlNet checkpoint — saved by training script
 # Falls back to a known HuggingFace ControlNet if local file not found
-CONTROLNET_LOCAL_PATH = str(PROJECT_ROOT / "controlnet-desert-model")
+CONTROLNET_LOCAL_PATH = str(TRAINED_MODEL_DIR / "controlnet")
 CONTROLNET_HF_FALLBACK = "lllyasviel/sd-controlnet-canny"   # public fallback for testing
 
 # LoRA weights saved after training
-LORA_WEIGHTS_PATH = str(PROJECT_ROOT / "checkpoints" / "grayscale_run" / "final_model" / "lora")
+LORA_WEIGHTS_PATH = str(TRAINED_MODEL_DIR / "lora")
+
+# LoRA is DISABLED — the 1500-step Colab run produced a harmful adapter.
+# Verified 2026-07-17 on dataset/processed/Desert/conditioning/desert.0.png:
+#   trained ControlNet alone      -> correct structure, plausible colors, clean
+#   trained ControlNet + this LoRA -> blocky, oversaturated orange artifacts
+#   this LoRA alone (controlnet_scale=0) -> same artifacts, so the damage is in
+#                                           the adapter, not the ControlNet
+# Ruled out as causes: fp16 merge (fp32-merge is identical), prompt, scheduler,
+# step count, controlnet_scale. Adapter tensors are numerically clean (no
+# NaN/Inf, max|w|=0.58) — training produced bad weights, they are not corrupted.
+# Root cause still open; likely candidates are lr_lora=1e-4 (10x lr_controlnet)
+# and/or the PEFT + reentrant gradient-checkpointing interaction in train.py.
+# Flip back to True to A/B a re-trained adapter.
+USE_LORA = False
 
 # ── Server Settings ───────────────────────────────────────────────────────────
 HOST        = os.getenv("HOST", "0.0.0.0")

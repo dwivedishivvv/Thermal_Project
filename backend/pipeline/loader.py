@@ -132,6 +132,7 @@ def load_pipeline() -> None:
             CONTROLNET_HF_FALLBACK,
             LORA_WEIGHTS_PATH,
             TORCH_DTYPE,
+            USE_LORA,
         )
 
         # ── Diffusers imports ──────────────────────────────────────────────────
@@ -248,11 +249,17 @@ def load_pipeline() -> None:
         has_adapter_config = (lora_path / "adapter_config.json").exists()
         lora_files = list(lora_path.glob("*.safetensors")) + list(lora_path.glob("*.bin"))
 
-        if has_adapter_config and lora_files:
+        if not USE_LORA:
+            logger.info(
+                "LoRA disabled (config.USE_LORA=False) — trained ControlNet only. "
+                "The current adapter degrades output; see backend/config.py."
+            )
+        elif has_adapter_config and lora_files:
             logger.info(f"Applying PEFT LoRA adapter from: {lora_path}")
+            # train.py saves via PeftModel.save_pretrained, whose keys are prefixed
+            # base_model.model.* — diffusers' load_lora_weights cannot parse those,
+            # so the PEFT loader below is the path that actually succeeds here.
             try:
-                # PEFT-format: use load_attn_procs or PEFT set_adapter
-                # Try diffusers native LoRA load first (works for most formats)
                 pipeline.load_lora_weights(str(lora_path), adapter_name="thermal_lora")
                 pipeline.set_adapters(["thermal_lora"])
                 logger.info("LoRA adapter applied via diffusers [OK]")
