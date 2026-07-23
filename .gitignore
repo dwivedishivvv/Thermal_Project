@@ -19,7 +19,13 @@ checkpoints/grayscale_run/
 colab_training_bundle.zip
 
 # Trained model downloaded from Colab/Drive (1.4 GB)
-final_model/
+/final_model/
+
+# Large ControlNet/thermal model weights - kept local only, too large for GitHub/LFS quota
+ControlNet_Training/controlnet-desert-model/checkpoint-*/
+ControlNet_Training/controlnet-desert-model/diffusion_pytorch_model.safetensors
+ThermalProject/checkpoints/step_*/
+ThermalProject/checkpoints/final_model/controlnet/diffusion_pytorch_model.safetensors
 
 # IDE files
 .vscode/
